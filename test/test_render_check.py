@@ -392,7 +392,20 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
             # processes via file_lock. It can still run concurrently with
             # this case's other, unrelated checks.
             with file_lock(hk_lock_path):
-                return run(["hk", "validate"], cwd=tmp_path)
+                # The rendered project's hk, not this repo's: they differ
+                # while only one of the two pins has been bumped.
+                hk_pin = tomllib.loads((tmp_path / "mise.toml").read_text())["tools"][
+                    "hk"
+                ]
+                return run(
+                    ["mise", "exec", f"hk@{hk_pin}", "--", "hk", "validate"],
+                    cwd=tmp_path,
+                    env={
+                        **os.environ,
+                        "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
+                        "MISE_EXEC_AUTO_INSTALL": "false",
+                    },
+                )
 
         return cached_check("hk-validate", [tmp_path / "hk.pkl"], run_locked)
 
