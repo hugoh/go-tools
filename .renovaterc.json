@@ -31,26 +31,28 @@
     },
     {
       "customType": "regex",
-      "description": "Bump the jdx/hk pin in the Copier template's hk.pkl.jinja (not caught by hk-config's own .pkl-only customManager)",
+      "description": "Bump the jdx/hk pin in the Copier template's hk.pkl.jinja (not caught by hk-config's own .pkl-only customManager), only to versions an hk-config release advertises as hk-vX.Y.Z",
       "managerFilePatterns": ["/^template/hk\\.pkl\\.jinja$/"],
       "matchStrings": [
         "package://github\\.com/jdx/hk/releases/download/v[^/]+/hk@(?<currentValue>[^#]+)#"
       ],
       "datasourceTemplate": "github-releases",
-      "packageNameTemplate": "jdx/hk",
-      "extractVersionTemplate": "^v?(?<version>.*)$",
+      "depNameTemplate": "jdx/hk",
+      "packageNameTemplate": "hugoh/hk-config",
+      "extractVersionTemplate": "^hk-v(?<version>.*)$",
       "versioningTemplate": "semver"
     },
     {
       "customType": "regex",
-      "description": "Bump the jdx/hk pin in the Copier template's mise.toml.jinja (hk-config's manager only matches files named mise.toml, and the built-in mise manager is disabled for hk)",
+      "description": "Bump the jdx/hk pin in the Copier template's mise.toml.jinja (hk-config's manager only matches files named mise.toml, and the built-in mise manager is disabled for hk), only to versions an hk-config release advertises as hk-vX.Y.Z",
       "managerFilePatterns": ["/^template/mise\\.toml\\.jinja$/"],
       "matchStrings": [
         "(?:^|\\r\\n|\\r|\\n)hk\\s*=\\s*\"(?<currentValue>[^\"]+)\"\\s*(?:\\r\\n|\\r|\\n|$)"
       ],
       "datasourceTemplate": "github-releases",
-      "packageNameTemplate": "jdx/hk",
-      "extractVersionTemplate": "^v?(?<version>.*)$",
+      "depNameTemplate": "jdx/hk",
+      "packageNameTemplate": "hugoh/hk-config",
+      "extractVersionTemplate": "^hk-v(?<version>.*)$",
       "versioningTemplate": "semver"
     },
     {

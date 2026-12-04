@@ -338,6 +338,18 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                     ".goreleaser.yml archives use deprecated 'format'; use 'formats'"
                 )
 
+    # hk itself only rejects an hk older than hk-config needs, so a mise.toml
+    # pin that has drifted ahead of hk.pkl's would otherwise render cleanly.
+    mise_hk = tomllib.loads((tmp_path / "mise.toml").read_text())["tools"]["hk"]
+    pkl_hk = set(
+        re.findall(
+            r"jdx/hk/releases/download/v[^/]+/hk@([^#]+)#",
+            (tmp_path / "hk.pkl").read_text(),
+        )
+    )
+    if pkl_hk != {mise_hk}:
+        failures.append(f"hk.pkl pins hk {sorted(pkl_hk)}, mise.toml pins {mise_hk}")
+
     marker = "managed by hugoh/go-tools via copier"
     for path in sorted(tmp_path.rglob("*")):
         if not path.is_file() or ".git" in path.parts:
