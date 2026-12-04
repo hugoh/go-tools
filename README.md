@@ -17,6 +17,7 @@ A repo that needs a tool only in CI (not in the shared template, and not for loc
 ### Bootstrapping a brand-new repo
 
 1. `go mod init`, write the code, `git init` — the parts this template doesn't (and shouldn't) own.
+
 2. Run Copier via `uvx`:
 
    ```sh
@@ -24,8 +25,11 @@ A repo that needs a tool only in CI (not in the shared template, and not for loc
    ```
 
    Answer the prompts (`has_test_int`, `has_gen`, `coverage_total`, the `golangci_*` lists, etc). This generates every file above, including a starter `mise.toml` (which already pins `copier`, so it's mise-managed from here on), plus `.copier-answers.yml` to track the template going forward.
+
 3. Push to GitHub. If `has_homebrew_cask` is set, add the repo to `TAP_GITHUB_TOKEN`'s targets (`~/Code/iac/github/repo-admin.sh secrets edit`, then `secrets sync`) — `go-release.yml` needs it to publish the Homebrew cask. For nfpm projects, `go-release.yml` also pushes each release's `.deb` and `.rpm` to the project's own Cloudsmith repo `hugoh-oss/<project_name>` (needs a `CLOUDSMITH_API_KEY` secret, and the repo must exist: create it with `cloudsmith repos create` and list it in `locals.projects` in `~/Code/iac/cloudsmith/repos.tf`; the release then prunes all but the newest 2 versions per format) so users can `apt install` / `dnf install` it. The same install steps are rendered into `INSTALL.md` (managed, never hand-edited, so no `copier update` conflicts); link to it from the repo's README instead of duplicating them. Confirm Renovate is enabled (it'll pick up `.renovaterc.json` automatically). Renovate will also detect `.copier-answers.yml` and create template update PRs automatically going forward.
+
 4. `mise install && hk install && mise run ci` locally to confirm everything's green before the first push.
+
 5. Once the first PR's checks have run, `~/Code/iac/github/repo-admin.sh sync <repo>` — branch protection, merge settings, features, security. Protection sync reads the required checks from a PR's check runs, so running it before any PR exists would require nothing. The required check it finds is `ci-gate` (see [The `ci-gate` job](#the-ci-gate-job)), plus `semantic-pr`.
 
 ### The `ci-gate` job
@@ -79,8 +83,11 @@ The repo has to take care of the rest:
 Referenced automatically by the templated `.github/workflows/ci.yml` via `uses:`. Not meant to be used directly, but documented here for completeness:
 
 - `go-hk.yml` — runs `hk check` (lint/format/security checks via mise+hk).
+
 - `go-ci.yml` — runs `mise ci` (build, test, coverage).
+
 - `go-release.yml` — cocogitto version bump + goreleaser release, triggered by a tag push.
+
 - `go-tool-compat.yml` — runs a repo's integration tests against the newest few version series of a mise tool (version list via `hugoh/gh-workflows/mise-latest-versions`). **Opt-in**, not wired by the template — used by `hrd` and `jj-trim`, which exec a real `jj`. Add a caller workflow with its own triggers:
 
   ```yaml
