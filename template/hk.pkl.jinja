@@ -5,8 +5,8 @@ import "package://github.com/hugoh/hk-config/releases/download/v3.1.0/hk-config@
 
 min_hk_version = Base.min_hk_version
 
-local linters = new Mapping<String, Step> {
-  ...Base.base
+// Amends Base.base rather than spreading it: hk rejects redefining a spread key
+local linters: Mapping<String, Step> = (Base.base) {
   ...Base.shell
   // go generate output can legitimately end without touching trailing
   // whitespace elsewhere in the file; base's check conflicts with that
