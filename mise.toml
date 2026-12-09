@@ -18,7 +18,7 @@ goreleaser = "2.20.3"
 golangci-lint = "2.15.0"
 ruff = "0.17.6"
 ty = "0.0.112"
-"npm:renovate" = { version = "44.264.1", trust_policy_excludes = ["*"] }
+"npm:renovate" = { version = "45.12.1", trust_policy_excludes = ["*"] }
 cocogitto = "7.0.0"
 
 [settings]
