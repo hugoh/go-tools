@@ -111,6 +111,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: hk check (renovate config)
+        env:
+          PINACT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_COM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: hk check --no-progress --profile ci-renovate --all --no-fail-fast
 
   # The single required status check, and all that release waits on. The two
