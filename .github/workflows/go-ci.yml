@@ -16,7 +16,7 @@ jobs:
     env:
       MISE_ENV: ci
     steps:
-      - uses: hugoh/gh-workflows/setup@b6de28b251bf293079c8ca2da5937070fd4e5dd7 # v1.44.0
+      - uses: hugoh/gh-workflows/setup@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
       - uses: $/go-mod-cache
       - name: Mise CI
         run: mise ci
