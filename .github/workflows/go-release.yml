@@ -42,6 +42,8 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       MISE_ENV: ci
     steps:
@@ -108,6 +110,7 @@ jobs:
             exit 0
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Push tag and Release
         if: steps.validate.outputs.skip != 'true' && !inputs.dry_run
         env:
@@ -128,6 +131,11 @@ jobs:
             case "$TAG" in *-*) prerelease+=(--prerelease) ;; esac
             gh release create "${TAG}" --notes-file /tmp/release-notes.md "${prerelease[@]}"
           fi
+      - name: Attest release artifacts
+        if: steps.validate.outputs.skip != 'true' && !inputs.dry_run && inputs.has_goreleaser == true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/${{ github.event.repository.name }}_${{ steps.validate.outputs.version }}_checksums.txt
       - name: Prune old Cloudsmith packages
         if: steps.validate.outputs.skip != 'true' && !inputs.dry_run && inputs.has_goreleaser == true
         env:
