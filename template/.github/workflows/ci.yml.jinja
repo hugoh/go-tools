@@ -73,6 +73,8 @@ jobs:
     uses: hugoh/go-tools/.github/workflows/go-release.yml@[[ _copier_conf.vcs_ref_hash ]] # [[ _copier_answers['_commit'] ]]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     with:
       bump_type: ${{ inputs.bump_type || 'auto' }}
       version: ${{ inputs.version || '' }}
