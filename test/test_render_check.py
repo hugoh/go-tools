@@ -669,6 +669,58 @@ def test_copier_update_keeps_renovate_go_bump(template_reseeds_go, tmp_path):
     assert go_version(project) == renovate_bump
 
 
+@pytest.mark.parametrize(
+    "tag,published", [("v1.2.3", ["deb", "rpm"]), ("v1.2.3-rc.1", [])]
+)
+@pytest.mark.usefixtures("hermetic_git")
+def test_goreleaser_publishes_packages(tag, published, tmp_path, monkeypatch):
+    """Run a real release, with a stand-in for the Cloudsmith CLI.
+
+    `goreleaser check` doesn't evaluate templates, so a wrong field name in a
+    publisher otherwise only shows once the GitHub release is already out.
+    """
+    project = tmp_path / "project"
+    copier.run_copy(
+        str(ROOT),
+        str(project),
+        data={"project_name": "demo", "has_goreleaser": True},
+        vcs_ref="HEAD",
+        defaults=True,
+        unsafe=True,
+        quiet=True,
+    )
+
+    # Keep what is published to GitHub out of it, and build a single platform.
+    config_path = project / ".goreleaser.yml"
+    config = yaml.safe_load(config_path.read_text())
+    config["release"] = {"disable": True}
+    config.pop("brews", None)
+    config["builds"][0].update(goos=["linux"], goarch=["amd64"])
+    config_path.write_text(yaml.safe_dump(config))
+
+    (project / "go.mod").write_text("module example.com/demo\n\ngo 1.21\n")
+    (project / "main.go").write_text("package main\n\nfunc main() {}\n")
+    git(project, "init", "-q")
+    git(project, "remote", "add", "origin", "https://github.com/hugoh/demo.git")
+    commit_all(project, "feat: demo")
+    git(project, "tag", tag)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "cloudsmith.log"
+    cloudsmith = bin_dir / "cloudsmith"
+    cloudsmith.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n')
+    cloudsmith.chmod(0o755)
+
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+    monkeypatch.setenv("CLOUDSMITH_API_KEY", "x")
+    ok, output = run(["goreleaser", "release", "--clean"], cwd=project)
+    assert ok, output
+
+    pushes = log.read_text().splitlines() if log.exists() else []
+    assert sorted(push.split()[1] for push in pushes) == published, output
+
+
 def test_template_mise_tasks_are_executable():
     """mise silently ignores non-executable task files ("task not found")."""
     tasks = [p for p in (ROOT / "template" / "mise-tasks").iterdir() if p.is_file()]
