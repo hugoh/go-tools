@@ -52,7 +52,7 @@ jobs:
       # already declares them (template/mise.toml.jinja,
       # template/.config/mise/conf.d/go.toml) — so no install_args needed.
       - name: Setup
-        uses: hugoh/gh-workflows/setup@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
+        uses: hugoh/gh-workflows/setup@a685ca182ddd031c5e2855e0d4d0a806725a365f # v1.50.2
         with:
           fetch-depth: "0"
       - if: inputs.has_goreleaser
