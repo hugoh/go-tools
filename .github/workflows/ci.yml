@@ -61,7 +61,7 @@ jobs:
       # etc.) trigger both.
       - name: Detect mise.toml tool version bumps
         id: mise-tool-bumps
-        uses: hugoh/gh-workflows/tool-bumps@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
+        uses: hugoh/gh-workflows/tool-bumps@a685ca182ddd031c5e2855e0d4d0a806725a365f # v1.50.2
 
   hk:
     uses: $/.github/workflows/go-hk.yml
@@ -78,7 +78,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
+      - uses: hugoh/gh-workflows/setup@a685ca182ddd031c5e2855e0d4d0a806725a365f # v1.50.2
       # render-check renders the template into throwaway tmpdirs and runs
       # `hk validate` and `mise install` against each. The rendered mise.toml
       # pins tools this repo's own mise.toml doesn't (go, gotestsum,
@@ -107,7 +107,7 @@ jobs:
     steps:
       # hk check pulls in the always-on conventional_commit step
       # (cog check --from-latest-tag), which needs tags and full history.
-      - uses: hugoh/gh-workflows/setup@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
+      - uses: hugoh/gh-workflows/setup@a685ca182ddd031c5e2855e0d4d0a806725a365f # v1.50.2
         with:
           fetch-depth: 0
       - name: hk check (renovate config)
@@ -134,7 +134,7 @@ jobs:
     needs: ci-gate
     # A manual dispatch only releases from main; elsewhere the job is skipped.
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    uses: hugoh/gh-workflows/.github/workflows/release.yml@7a371c53cc10e1318ddf78bff03be5e6923530df # v1.45.1
+    uses: hugoh/gh-workflows/.github/workflows/release.yml@a685ca182ddd031c5e2855e0d4d0a806725a365f # v1.50.2
     permissions:
       contents: write
       id-token: write
