@@ -68,6 +68,19 @@
       "depNameTemplate": "re-actors/alls-green",
       "versioningTemplate": "semver",
       "autoReplaceStringTemplate": "re-actors/alls-green@{{{newDigest}}} # {{{newValue}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Same for the hugoh/gh-workflows pins (pages-build.yml, pages-deploy.yml) in the Copier template's ci.yml.jinja.",
+      "managerFilePatterns": [
+        "/^template/\\.github/workflows/ci\\.yml\\.jinja$/"
+      ],
+      "matchStrings": [
+        "hugoh/gh-workflows/\\S+@(?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\S+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "hugoh/gh-workflows",
+      "versioningTemplate": "semver"
     }
   ],
   "github-actions": {
@@ -96,10 +109,13 @@
       "semanticCommitType": "fix"
     },
     {
-      "description": "The shared preset disables hugoh/gh-workflows bumps in semantic-pr.yml for consumers (Copier-owned there); go-tools' own copy is the one place Renovate must keep it current.",
+      "description": "The shared preset disables hugoh/gh-workflows bumps in ci.yml and semantic-pr.yml for consumers (Copier-owned there); go-tools' own copies are the one place Renovate must keep them current.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["hugoh/gh-workflows"],
-      "matchFileNames": [".github/workflows/semantic-pr.yml"],
+      "matchFileNames": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/semantic-pr.yml"
+      ],
       "enabled": true
     },
     {
@@ -109,7 +125,7 @@
       "semanticCommitType": "fix"
     },
     {
-      "description": "Same reasoning as above: template/hk.pkl.jinja's and template/mise.toml.jinja's hk-config/jdx-hk pins, and template/.github/workflows/ci.yml.jinja's alls-green pin, only reach consumers via a new go-tools tag.",
+      "description": "Same reasoning as above: template/hk.pkl.jinja's and template/mise.toml.jinja's hk-config/jdx-hk pins, and template/.github/workflows/ci.yml.jinja's alls-green and gh-workflows pins, only reach consumers via a new go-tools tag.",
       "matchManagers": ["custom.regex"],
       "matchFileNames": [
         "template/hk.pkl.jinja",

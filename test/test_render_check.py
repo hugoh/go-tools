@@ -173,6 +173,14 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f"go-tools reusable workflow not hash+version pinned:\n{line}"
             )
 
+    # pinact in the consumer's hk and go-tools' Renovate regex manager both
+    # need the version comment on ci.yml's gh-workflows pins.
+    for line in ci_yml.splitlines():
+        if "uses: hugoh/gh-workflows/" in line and not re.search(
+            r"@[0-9a-f]{40} # v\S+$", line
+        ):
+            failures.append(f"gh-workflows pin lacks a hash or version:\n{line}")
+
     # A required check is named `<caller job> / <callee job>`; one more
     # `uses:` hop adds a segment and renames the check, which silently
     # blocks every consumer PR whose branch protection requires the old name.
@@ -231,13 +239,56 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         needs = job.get("needs", [])
         return [needs] if isinstance(needs, str) else list(needs)
 
+    # The site is built before ci-gate, on PRs too, so a broken site blocks the
+    # merge; only the deploy waits for the gate, and only a push to main deploys.
+    expect_pages = answers.get("has_pages", False)
+    for name in ("site", "pages"):
+        if (name in ci_jobs) != expect_pages:
+            failures.append(
+                f"ci.yml '{name}' job existence ({name in ci_jobs}) doesn't "
+                f"match has_pages ({expect_pages})"
+            )
+    if expect_pages and {"site", "pages"} <= ci_jobs.keys():
+        site, pages = ci_jobs["site"], ci_jobs["pages"]
+        for name, job, workflow, permissions in (
+            ("site", site, "pages-build", {"contents": "read"}),
+            ("pages", pages, "pages-deploy", {"pages": "write", "id-token": "write"}),
+        ):
+            if not re.fullmatch(
+                rf"hugoh/gh-workflows/\.github/workflows/{workflow}\.yml@[0-9a-f]{{40}}",
+                job["uses"],
+            ):
+                failures.append(
+                    f"{name} uses {job['uses']}, expected a commit-hash pin of "
+                    f"gh-workflows' {workflow}.yml"
+                )
+            if job.get("permissions") != permissions:
+                failures.append(
+                    f"{name} permissions are {job.get('permissions')}, "
+                    f"expected {permissions}"
+                )
+        if "if" in site or "needs" in site:
+            failures.append("site must run unconditionally: ci-gate waits on it")
+        if site.get("with") != {"path": answers["pages_dir"]}:
+            failures.append(
+                f"site inputs are {site.get('with')}, expected path "
+                f"{answers['pages_dir']!r}"
+            )
+        if (
+            pages.get("if")
+            != "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        ):
+            failures.append(f"pages must deploy only on push to main: {pages}")
+
     gate = ci_jobs.get("ci-gate")
     if gate is None:
         failures.append("ci.yml has no 'ci-gate' job - no single required check")
     else:
-        missing = {"hk", "goci"} - set(needs_of(gate))
-        if missing:
-            failures.append(f"ci-gate does not need {sorted(missing)}")
+        expect_needs = ["hk", "goci"] + (["site"] if expect_pages else [])
+        if needs_of(gate) != expect_needs:
+            failures.append(
+                f"ci-gate needs {needs_of(gate)}, expected exactly {expect_needs}"
+            )
         if gate.get("if") != "always()":
             failures.append(
                 "ci-gate must run `if: always()`: a skipped gate reads as passing"

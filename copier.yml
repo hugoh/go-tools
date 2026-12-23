@@ -139,7 +139,7 @@ prebuild_outputs:
 has_pages:
   type: bool
   default: false
-  help: Deploys a static site to GitHub Pages on push to main (adds go-pages job + mise pages-build task)
+  help: Builds a static site before ci-gate, PRs included, and deploys it to GitHub Pages on push to main (adds site and pages jobs + mise pages-build task)
 
 pages_gen_cmd:
   type: json
