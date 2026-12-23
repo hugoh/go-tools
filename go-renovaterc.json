@@ -49,10 +49,13 @@
       "enabled": false
     },
     {
-      "description": "semantic-pr.yml's hugoh/gh-workflows pin is likewise Copier-owned: it is bumped in go-tools' template and reaches consumers via `copier update`, so Renovate must not also bump it in place.",
+      "description": "ci.yml's (has_pages) and semantic-pr.yml's hugoh/gh-workflows pins are likewise Copier-owned: they are bumped in go-tools' template and reach consumers via `copier update`, so Renovate must not also bump them in place.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["hugoh/gh-workflows"],
-      "matchFileNames": [".github/workflows/semantic-pr.yml"],
+      "matchFileNames": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/semantic-pr.yml"
+      ],
       "enabled": false
     },
     {
