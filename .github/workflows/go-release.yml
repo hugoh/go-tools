@@ -72,7 +72,7 @@ jobs:
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.cloudsmith_api_key }}
         run: |
-          repos=$(grep -oE 'cloudsmith push [a-z]+ [^/ ]+/[^/ ]+' .goreleaser.yml | awk '{print $4}' | sort -u)
+          repos=$({ grep -oE 'cloudsmith push [a-z]+ -W [^/ ]+/[^/ ]+' .goreleaser.yml || true; } | awk '{print $NF}' | sort -u)
           for repo in $repos; do
             if ! cloudsmith repos get "$repo" > /dev/null; then
               echo "::error::Cloudsmith repo ${repo} not reachable; create it (cloudsmith repos create) and add it to ~/Code/iac/cloudsmith/repos.tf"
@@ -143,7 +143,7 @@ jobs:
           KEEP_RELEASES: "2"
         run: |
           set -o pipefail
-          repos=$(grep -oE 'cloudsmith push [a-z]+ [^/ ]+/[^/ ]+' .goreleaser.yml | awk '{print $4}' | sort -u)
+          repos=$({ grep -oE 'cloudsmith push [a-z]+ -W [^/ ]+/[^/ ]+' .goreleaser.yml || true; } | awk '{print $NF}' | sort -u)
           for repo in $repos; do
             cloudsmith ls pkgs "$repo" --page-all -F json |
               jq -r --argjson keep "$KEEP_RELEASES" '
