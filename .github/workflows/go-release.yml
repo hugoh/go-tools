@@ -143,13 +143,15 @@ jobs:
           KEEP_RELEASES: "2"
         run: |
           set -o pipefail
+          # Group by file name: an rpm's version field changes while Cloudsmith
+          # is still processing the upload, which would count as another release.
           repos=$({ grep -oE 'cloudsmith push [a-z]+ -W [^/ ]+/[^/ ]+' .goreleaser.yml || true; } | awk '{print $NF}' | sort -u)
           for repo in $repos; do
             cloudsmith ls pkgs "$repo" --page-all -F json |
               jq -r --argjson keep "$KEEP_RELEASES" '
-                [.data[] | {slug: .slug_perm, format, version, at: .uploaded_at}]
+                [.data[] | {slug: .slug_perm, format, release: (.filename | split("_")[-3]), at: .uploaded_at}]
                 | group_by(.format)[]
-                | group_by(.version)
+                | group_by(.release)
                 | sort_by(-(map(.at) | max | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601))
                 | .[$keep:][][].slug' |
               while read -r slug; do
