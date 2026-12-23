@@ -359,6 +359,24 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                         f"no cloudsmith publisher pushes .{fmt} to {repo} with -W "
                         "(waiting for sync can outlast the release job timeout)"
                     )
+        release_yml = (ROOT / ".github/workflows/go-release.yml").read_text()
+        lookups = re.findall(r"^ *(repos=\$\(.*\))$", release_yml, re.MULTILINE)
+        if len(lookups) != 2:
+            failures.append(f"go-release.yml looks up {len(lookups)} times, expected 2")
+        expect_repos = f"hugoh-oss/{answers['project_name']}" if expect_apt else ""
+        for lookup in lookups:
+            found = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", f'{lookup}\necho "$repos"'],
+                check=False,
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+            )
+            if (found.returncode, found.stdout.strip()) != (0, expect_repos):
+                failures.append(
+                    f"go-release.yml finds Cloudsmith repos {found.stdout.strip()!r} "
+                    f"(exit {found.returncode}), expected {expect_repos!r}"
+                )
         release_secrets = ci_jobs["release"].get("secrets", {})
         if expect_apt and "cloudsmith_api_key" not in release_secrets:
             failures.append("release job does not pass cloudsmith_api_key")
