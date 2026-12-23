@@ -787,6 +787,43 @@ def test_goreleaser_publishes_packages(tag, published, tmp_path, monkeypatch):
     assert sorted(push.split()[1] for push in pushes) == published, output
 
 
+def test_prune_keeps_two_releases_while_the_newest_still_syncs():
+    """Cloudsmith only settles an rpm's version once it has processed the file."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
+    [step] = [
+        step
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if step.get("name") == "Prune old Cloudsmith packages"
+    ]
+    [program] = re.findall(r"--argjson keep \S+ '(.*?)'", step["run"], re.DOTALL)
+    packages = [
+        {
+            "slug_perm": f"{release}-{arch}",
+            "format": "rpm",
+            "version": version,
+            "filename": f"some-tool_{release}_linux_{arch}.rpm",
+            "uploaded_at": f"2026-12-{day}T15:37:17.085978Z",
+        }
+        for release, arch, version, day in [
+            ("0.5.5", "386", "0.5.5-1", 23),
+            ("0.5.5", "amd64", "0.5.5", 23),
+            ("0.5.5", "arm64", None, 23),
+            ("0.4.8", "386", "0.4.8-1", 14),
+            ("0.4.8", "amd64", "0.4.8-1", 14),
+            ("0.4.7", "386", "0.4.7-1", 13),
+        ]
+    ]
+    pruned = subprocess.run(
+        ["jq", "-r", "--argjson", "keep", "2", program],
+        input=json.dumps({"data": packages}),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert pruned == ["0.4.7-386"]
+
+
 def test_template_mise_tasks_are_executable():
     """mise silently ignores non-executable task files ("task not found")."""
     tasks = [p for p in (ROOT / "template" / "mise-tasks").iterdir() if p.is_file()]
