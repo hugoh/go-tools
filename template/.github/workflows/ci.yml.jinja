@@ -43,7 +43,7 @@ jobs:
 [%- if has_pages %]
 
   site:
-    uses: hugoh/gh-workflows/.github/workflows/pages-build.yml@75eff30b36c81ff24656d7fe7513054f32bd837e # v1.54.1
+    uses: hugoh/gh-workflows/.github/workflows/pages-build.yml@c848de5d0a3b0d96e2bf79db1baa24854f8486c5 # v1.56.0
     permissions:
       contents: read
     with:
@@ -68,7 +68,7 @@ jobs:
   pages:
     needs: ci-gate
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: hugoh/gh-workflows/.github/workflows/pages-deploy.yml@75eff30b36c81ff24656d7fe7513054f32bd837e # v1.54.1
+    uses: hugoh/gh-workflows/.github/workflows/pages-deploy.yml@c848de5d0a3b0d96e2bf79db1baa24854f8486c5 # v1.56.0
     permissions:
       pages: write
       id-token: write
