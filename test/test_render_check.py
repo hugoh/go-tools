@@ -144,6 +144,14 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f"expected {expect_prebuild}"
             )
 
+    golangci = yaml.safe_load((tmp_path / ".golangci.yml").read_text())
+    expect_settings = yaml.safe_load(answers.get("golangci_settings", ""))
+    if golangci["linters"].get("settings") != expect_settings:
+        failures.append(
+            f".golangci.yml linter settings are {golangci['linters'].get('settings')}, "
+            f"expected {expect_settings}"
+        )
+
     try:
         tomllib.loads((tmp_path / "mise.toml").read_text())
     except tomllib.TOMLDecodeError as e:

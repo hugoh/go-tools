@@ -19,6 +19,15 @@ golangci_extra_disable:
   - varnamelen
 golangci_test_exclude_linters: [noctx, goconst, gosec]
 golangci_extra_exclusions: []
+golangci_settings: |
+  revive:
+    rules:
+      - name: redefines-builtin-id
+        disabled: true
+      - name: exported
+        disabled: true
+      - name: unused-parameter
+      - name: unused-receiver
 coverage_total: 90
 testcoverage_overrides: [{path: "backends/", threshold: 100}]
 testcoverage_excludes:
