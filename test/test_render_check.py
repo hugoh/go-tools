@@ -910,6 +910,7 @@ def test_tasks_always_run():
     names = {
         "build",
         "fuzz",
+        "gen",
         "lint-deadcode",
         "lint-go",
         "lint-mod",
