@@ -130,12 +130,6 @@ prebuild_cmd:
   help: "Shell commands to run after those tasks, for anything not worth a task: list of strings"
   when: "[[ has_prebuild ]]"
 
-prebuild_outputs:
-  type: json
-  default: []
-  help: "Globs of the files they produce; added to the sources of build and test so a change rebuilds: list of strings"
-  when: "[[ has_prebuild ]]"
-
 has_pages:
   type: bool
   default: false

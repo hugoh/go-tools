@@ -90,8 +90,6 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
 
     # has_prebuild adds a `prebuild` task and makes every task that compiles Go
     # depend on it, so what a repo embeds but does not commit exists first.
-    # Their `sources` must also list the outputs: mise skips a task whose
-    # sources are unchanged, which would reuse a binary built from stale files.
     expect_prebuild = answers.get("has_prebuild", False)
     prebuild_task = tmp_path / "mise-tasks" / "prebuild"
     if prebuild_task.exists() != expect_prebuild:
@@ -145,13 +143,6 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f"mise-tasks/{name} depends on prebuild ({'prebuild' in depends}), "
                 f"expected {expect_prebuild}"
             )
-        if expect_prebuild and name in ("build", "test"):
-            sources = json.loads(directives.get("#MISE sources", "[]"))
-            for output in answers.get("prebuild_outputs", []):
-                if output not in sources:
-                    failures.append(
-                        f"mise-tasks/{name} sources lack prebuild output {output!r}"
-                    )
 
     try:
         tomllib.loads((tmp_path / "mise.toml").read_text())
@@ -911,6 +902,27 @@ def test_cleanup_runs_last():
     workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
     names = [step.get("name") for step in workflow["jobs"]["release"]["steps"]]
     assert names[-1] == "Prune old Cloudsmith packages"
+
+
+def test_tasks_always_run():
+    """mise skips a task whose `sources` are unchanged, and those lists miss
+    inputs (testdata, lint config) and removed outputs (cover.out, dist/)."""
+    names = {
+        "build",
+        "fuzz",
+        "lint-deadcode",
+        "lint-go",
+        "lint-mod",
+        "test",
+        "test-int",
+    }
+    seen = set()
+    for task in (ROOT / "template" / "mise-tasks").iterdir():
+        name = re.sub(r"\[%.*?%\]|\.jinja$", "", task.name)
+        if name in names:
+            seen.add(name)
+            assert "#MISE sources=" not in task.read_text(), name
+    assert seen == names
 
 
 def test_template_mise_tasks_are_executable():
