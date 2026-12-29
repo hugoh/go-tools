@@ -81,7 +81,6 @@ jobs:
           done
       - name: Semver release
         id: bump
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           BUMP_TYPE: ${{ inputs.bump_type }}
           RELEASE_VERSION: ${{ inputs.version }}
