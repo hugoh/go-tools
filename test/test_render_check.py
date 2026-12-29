@@ -926,6 +926,45 @@ def test_tasks_always_run():
     assert seen == names
 
 
+@pytest.mark.usefixtures("hermetic_git")
+def test_changelog_groups(tmp_path):
+    source = ROOT / "template" / "[% if has_goreleaser %].goreleaser.yml[% endif %].jinja"
+    changelog = source.read_text().split("[%- raw %]")[1].split("[%- endraw %]")[0]
+    config = yaml.safe_load(changelog)
+    config.update(version=2, release={"disable": True})
+    config["builds"] = [{"goos": ["linux"], "goarch": ["amd64"]}]
+    (tmp_path / ".goreleaser.yml").write_text(yaml.safe_dump(config))
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.21\n")
+    (tmp_path / "main.go").write_text("package main\n\nfunc main() {}\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "remote", "add", "origin", "https://github.com/hugoh/demo.git")
+    commit_all(tmp_path, "feat: start")
+    git(tmp_path, "tag", "v0.1.0")
+    expected = {
+        "feat(my-scope)!: a": "⚠️ Breaking Changes",
+        "feat(my-scope): b": "Features",
+        "fix(cli-x): c": "Bug Fixes",
+        "docs(read-me): d": "Documentation",
+        "fix(deps): e": "Dependency Updates",
+        "refactor: f": "Others",
+    }
+    for message in expected:
+        git(tmp_path, "commit", "-q", "--allow-empty", "-m", message)
+    git(tmp_path, "tag", "v0.2.0")
+
+    ok, log = run(
+        ["goreleaser", "release", "--clean", "--skip=publish"], cwd=tmp_path
+    )
+    assert ok, log
+    grouped, heading = {}, None
+    for line in (tmp_path / "dist" / "CHANGELOG.md").read_text().splitlines():
+        if line.startswith("### "):
+            heading = line.removeprefix("### ")
+        elif line.startswith("* "):
+            grouped[line.split(" ", 2)[2]] = heading
+    assert grouped == expected
+
+
 def test_template_mise_tasks_are_executable():
     """mise silently ignores non-executable task files ("task not found")."""
     tasks = [p for p in (ROOT / "template" / "mise-tasks").iterdir() if p.is_file()]

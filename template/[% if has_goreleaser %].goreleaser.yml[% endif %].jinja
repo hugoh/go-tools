@@ -122,18 +122,19 @@ changelog:
     - title: "⚠️ Breaking Changes"
       regexp: '^.*?(\w+)(\(.+\))??!:.+$'
       order: 0
-    - title: Features
-      regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
-      order: 1
-    - title: Bug Fixes
-      regexp: '^.*?fix(\([[:word:]]+\))??!?:.+$'
-      order: 2
-    - title: Documentation
-      regexp: '^.*?docs?(\([[:word:]]+\))??!?:.+$'
-      order: 3
+    # The first match wins, so this must precede the plain feat/fix groups.
     - title: Dependency Updates
       regexp: '^.*?(feat|fix|chore)\(deps\).*:.+$'
       order: 900
+    - title: Features
+      regexp: '^.*?feat(\([^)]+\))??!?:.+$'
+      order: 1
+    - title: Bug Fixes
+      regexp: '^.*?fix(\([^)]+\))??!?:.+$'
+      order: 2
+    - title: Documentation
+      regexp: '^.*?docs?(\([^)]+\))??!?:.+$'
+      order: 3
     - title: Others
       order: 999
   filters:
