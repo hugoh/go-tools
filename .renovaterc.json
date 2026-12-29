@@ -103,7 +103,8 @@
       "description": "These pins reach consumers only once go-tools cuts a new tag (go-*.yml via copier update's uses: hash pins, the template's semantic-pr.yml.jinja via its own gh-workflows pin), so force fix (not chore) to make cocogitto's `cog bump --auto` release them. go-tools' own ci.yml and semantic-pr.yml are excluded: they're never consumed externally.",
       "matchManagers": ["github-actions"],
       "matchFileNames": [
-        "go-*.yml",
+        ".github/workflows/go-*.yml",
+        "go-mod-cache/action.yml",
         "template/.github/workflows/semantic-pr.yml.jinja"
       ],
       "semanticCommitType": "fix"
