@@ -52,6 +52,12 @@ def file_lock(path):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def shared_dir(tmp_path_factory):
+    """A directory shared by this run's workers, but never by another run."""
+    base = tmp_path_factory.getbasetemp()
+    return base.parent if "PYTEST_XDIST_WORKER" in os.environ else base
+
+
 def run(cmd, cwd=None, env=None):
     proc = subprocess.run(
         cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False
@@ -430,7 +436,7 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f'{path.relative_to(tmp_path)} is missing the "{marker}" marker'
             )
 
-    cache_dir = tmp_path_factory.getbasetemp().parent
+    cache_dir = shared_dir(tmp_path_factory)
     hk_lock_path = cache_dir / "hk-validate.lock"
 
     def cached_check(check_name, inputs, fn):
@@ -971,6 +977,15 @@ def test_changelog_groups(tmp_path):
         elif line.startswith("* "):
             grouped[line.split(" ", 2)[2]] = heading
     assert grouped == expected
+
+
+def test_shared_dir_is_per_run(tmp_path_factory, monkeypatch):
+    """Else a `mise install` failure is cached for every later `-n 0` run."""
+    base = tmp_path_factory.getbasetemp()
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert shared_dir(tmp_path_factory) == base.parent
+    monkeypatch.delenv("PYTEST_XDIST_WORKER")
+    assert shared_dir(tmp_path_factory) == base
 
 
 def test_template_mise_tasks_are_executable():
