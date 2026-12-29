@@ -6,7 +6,7 @@ Shared tooling for [hugoh](https://github.com/hugoh)'s Go project repositories (
 
 ## Copier template
 
-Templates the config files every Go repo carries: `.golangci.yml`, `.testcoverage.yml`, `cog.toml`, `biome.json`, `hk.pkl`, `.jscpd.json`, `.markdownlint.json`, `.renovaterc.json`, `.github/workflows/ci.yml`, `.github/workflows/semantic-pr.yml`, and the `mise-tasks/` directory (mise [file tasks](https://mise.jdx.dev/tasks/#file-tasks): lint, test, build, ci, etc).
+Templates the config files every Go repo carries: `.golangci.yml`, `.testcoverage.yml`, `cog.toml`, `biome.jsonc`, `hk.pkl`, `.jscpd.json`, `.markdownlint.json`, `.renovaterc.json`, `.github/workflows/ci.yml`, `.github/workflows/semantic-pr.yml`, and the `mise-tasks/` directory (mise [file tasks](https://mise.jdx.dev/tasks/#file-tasks): lint, test, build, ci, etc).
 
 `mise.toml` is templated too, and — like `hk.pkl` — is re-rendered on every `copier update`; it's not `_skip_if_exists`'d. `go-renovaterc.json` disables Renovate's `mise` manager for `mise.toml` in consumer repos so the two don't race to bump the same tool versions (see `hk.pkl`'s note below for the same pattern). mise automatically merges the `mise-tasks/` scripts in as tasks regardless of what's in `mise.toml`.
 
@@ -24,7 +24,7 @@ A repo that needs a tool only in CI (not in the shared template, and not for loc
    uvx copier copy https://github.com/hugoh/go-tools.git .
    ```
 
-   Answer the prompts (`has_test_int`, `has_gen`, `coverage_total`, the `golangci_*` lists, etc). This generates every file above, including a starter `mise.toml` (which already pins `copier`, so it's mise-managed from here on), plus `.copier-answers.yml` to track the template going forward.
+   Answer the prompts (`has_test_int`, `has_gen`, `coverage_total`, the `golangci_*` lists, etc). This generates every file above, including a starter `mise.toml`, plus `.copier-answers.yml` to track the template going forward.
 
 3. Push to GitHub. If `has_homebrew_cask` is set, add the repo to `TAP_GITHUB_TOKEN`'s targets (`~/Code/iac/github/repo-admin.sh secrets edit`, then `secrets sync`) — `go-release.yml` needs it to publish the Homebrew cask. For nfpm projects, `go-release.yml` also pushes each release's `.deb` and `.rpm` to the project's own Cloudsmith repo `hugoh-oss/<project_name>` (needs a `CLOUDSMITH_API_KEY` secret, and the repo must exist: create it with `cloudsmith repos create` and list it in `locals.projects` in `~/Code/iac/cloudsmith/repos.tf`; the release then prunes all but the newest 2 versions per format) so users can `apt install` / `dnf install` it. The same install steps are rendered into `INSTALL.md` (managed, never hand-edited, so no `copier update` conflicts); link to it from the repo's README instead of duplicating them. Confirm Renovate is enabled (it'll pick up `.renovaterc.json` automatically). Renovate will also detect `.copier-answers.yml` and create template update PRs automatically going forward.
 
@@ -54,7 +54,7 @@ The `hk-config` and `jdx/hk` pins in `hk.pkl` and `mise.toml` follow the same ru
 
 `go-tools`' own `.renovaterc.json` (this repo's config, distinct from the `go-renovaterc.json` preset it publishes) does not extend `presets/copier-owned-files`, so Renovate keeps `go-tools/hk.pkl` and `mise.toml` (hand-maintained repo tooling, not Copier outputs) current, and three extra `customManagers` cover the pins in `template/hk.pkl.jinja` and `template/mise.toml.jinja`, which nothing else keeps current. The template's `jdx/hk` managers, like the preset's, only offer versions that `hk-config` advertises as `hk-vX.Y.Z` releases, since other pairings fail to load. `jdx/hk` and `hugoh/hk-config` bumps land together in the monthly `dev tools` PR (`template dev tools` for the template's pins, so they cut one `go-tools` release), both with the 7-day soak: hk refuses to run when it is older than hk-config's `min_hk_version`, so an hk-config bump must not arrive without the hk it needs, and the shared soak keeps hk-config from maturing first.
 
-To update by hand: run `copier update` inside the repo.
+To update by hand: run `mise run update-template` inside the repo (it fetches copier itself).
 
 See `copier.yml` in this repo for the full list of variables (coverage thresholds, tool version pins, per-project golangci-lint deltas, etc).
 
