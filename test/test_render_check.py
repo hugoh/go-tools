@@ -1,8 +1,6 @@
 """Render the Copier template against fixtures and validate the output.
 
-Invoked via `mise run render-check` (a thin shim delegating to
-`uv run --with pytest --with pytest-xdist pytest -n auto`), and as part of
-hk's `render-check` step and CI's `hk` job.
+Invoked via `mise run render-check`, also by CI's `render-check` job.
 """
 
 import fcntl

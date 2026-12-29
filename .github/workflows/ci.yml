@@ -55,6 +55,7 @@ jobs:
               - 'test/render-check-requirements.txt'
               - 'mise-tasks/render-check'
               - 'copier.yml'
+              - 'presets/**'
             renovate:
               - '.github/workflows/**'
               - '.renovaterc.json'
