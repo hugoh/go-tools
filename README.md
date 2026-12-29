@@ -125,6 +125,10 @@ gh workflow run ci.yml --ref main -f bump_type=major
 
 A pre-release does not need `main`: dispatch `ci.yml` on any branch with `version` set, for example `gh workflow run ci.yml --ref my-branch -f version=5.0.0-rc.1`. A version with a suffix is marked as a pre-release and published to the GitHub release only (goreleaser skips the Cloudsmith publishers and the Homebrew tap). Set `dry_run` to bump and validate without pushing the tag or publishing; it is allowed on any branch. A stable release can still only be dispatched on `main`.
 
+### Re-running a failed release
+
+Re-run the failed job: it finds the tag it already pushed and finishes that release, replacing files that were already uploaded. After a forced `bump_type`, a re-run stops instead of bumping a second time; dispatch `ci.yml` with `version` set to the tag it names.
+
 ---
 
 ## Renovate preset

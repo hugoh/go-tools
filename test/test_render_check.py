@@ -359,6 +359,10 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                         f"no cloudsmith publisher pushes .{fmt} to {repo} with -W "
                         "(waiting for sync can outlast the release job timeout)"
                     )
+            if not all("--republish" in p["cmd"] for p in goreleaser_yml["publishers"]):
+                failures.append("a release re-run must be able to push packages again")
+        if not goreleaser_yml["release"].get("replace_existing_artifacts"):
+            failures.append("a release re-run must be able to replace its artifacts")
         release_yml = (ROOT / ".github/workflows/go-release.yml").read_text()
         lookups = re.findall(r"^ *(repos=\$\(.*\))$", release_yml, re.MULTILINE)
         if len(lookups) != 2:
@@ -787,15 +791,93 @@ def test_goreleaser_publishes_packages(tag, published, tmp_path, monkeypatch):
     assert sorted(push.split()[1] for push in pushes) == published, output
 
 
-def test_prune_keeps_two_releases_while_the_newest_still_syncs():
-    """Cloudsmith only settles an rpm's version once it has processed the file."""
+def release_step(name):
     workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
     [step] = [
         step
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
-        if step.get("name") == "Prune old Cloudsmith packages"
+        if step.get("name") == name
     ]
+    return step
+
+
+@pytest.mark.parametrize(
+    "tags,inputs,attempt,released",
+    [
+        pytest.param([], {}, 1, "v0.1.1", id="auto"),
+        pytest.param(["v0.1.1"], {}, 1, "", id="auto-already-released"),
+        pytest.param(["v0.1.1"], {}, 2, "v0.1.1", id="auto-rerun"),
+        pytest.param(["v0.2.0-rc.1"], {}, 1, "v0.2.0", id="auto-after-rc"),
+        pytest.param(
+            ["v0.1.1"], {"BUMP_TYPE": "major"}, 1, "v1.0.0", id="forced-on-released"
+        ),
+        pytest.param(
+            ["v1.0.0"], {"BUMP_TYPE": "major"}, 2, None, id="forced-rerun-refused"
+        ),
+        pytest.param(
+            ["v1.0.0-rc.1"],
+            {"RELEASE_VERSION": "1.0.0-rc.2"},
+            1,
+            "v1.0.0-rc.2",
+            id="second-rc",
+        ),
+        pytest.param(
+            ["v1.0.0-rc.1", "v1.0.0-rc.2"],
+            {"RELEASE_VERSION": "1.0.0"},
+            1,
+            "v1.0.0",
+            id="final-after-rc",
+        ),
+        pytest.param(
+            ["v1.0.0"], {"RELEASE_VERSION": "1.0.0"}, 2, "v1.0.0", id="version-rerun"
+        ),
+    ],
+)
+@pytest.mark.usefixtures("hermetic_git")
+def test_release_tag(tags, inputs, attempt, released, tmp_path):
+    """The job must release one tag, even with several on the same commit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    shutil.copy(ROOT / "template" / "cog.toml", repo / "cog.toml")
+    git(repo, "init", "-q")
+    commit_all(repo, "feat: a")
+    git(repo, "tag", "v0.1.0")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "fix: b")
+    for tag in tags:
+        git(repo, "tag", tag)
+
+    output = tmp_path / "output"
+    output.touch()
+    ok, log = run(
+        ["bash", "-e", "-c", release_step("Semver release")["run"]],
+        cwd=repo,
+        env={
+            **os.environ,
+            "BUMP_TYPE": "auto",
+            "RELEASE_VERSION": "",
+            "GITHUB_RUN_ATTEMPT": str(attempt),
+            "GITHUB_OUTPUT": str(output),
+            **inputs,
+        },
+    )
+    assert ok == (released is not None), log
+    if released is not None:
+        outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert outputs.get("tag") == released, log
+
+
+def test_goreleaser_releases_the_pushed_tag():
+    """Left alone, goreleaser prefers v1.0.0-rc.1 over v1.0.0 on one commit."""
+    assert (
+        'GORELEASER_CURRENT_TAG="$TAG" goreleaser release'
+        in release_step("Push tag and Release")["run"]
+    )
+
+
+def test_prune_keeps_two_releases_while_the_newest_still_syncs():
+    """Cloudsmith only settles an rpm's version once it has processed the file."""
+    step = release_step("Prune old Cloudsmith packages")
     [program] = re.findall(r"--argjson keep \S+ '(.*?)'", step["run"], re.DOTALL)
     packages = [
         {

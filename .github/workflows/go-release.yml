@@ -80,6 +80,7 @@ jobs:
             fi
           done
       - name: Semver release
+        id: bump
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           BUMP_TYPE: ${{ inputs.bump_type }}
@@ -87,34 +88,40 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          set -o pipefail
+          stable_tag() { git tag --points-at HEAD --list 'v*' | sed '/-/d' | sort -V | tail -n 1; }
+          # A tag already on HEAD was pushed by an earlier run. If that run then
+          # failed, finish its release instead of bumping again.
+          existing=$(stable_tag)
           if [ -n "$RELEASE_VERSION" ]; then
-            args=(--version "$RELEASE_VERSION")
-          elif [ "$BUMP_TYPE" = auto ]; then
-            args=(--auto)
+            tag="v$RELEASE_VERSION"
+            if [ -z "$(git tag --points-at HEAD --list "$tag")" ]; then
+              cog bump --version "$RELEASE_VERSION"
+            fi
+          elif [ "$BUMP_TYPE" = auto ] && [ -n "$existing" ]; then
+            tag=""
+            if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then tag="$existing"; fi
+          elif [ -n "$existing" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            echo "::error::Re-running would bump ${existing} again; to finish ${existing}, dispatch with version=${existing#v}"
+            exit 1
           else
-            args=("--$BUMP_TYPE")
+            cog bump "--$BUMP_TYPE"
+            tag=$(stable_tag)
           fi
-          cog bump "${args[@]}"
+          if [ -z "$tag" ]; then
+            echo "Nothing to release"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - name: Validate release
-        id: validate
+        if: inputs.has_goreleaser
         env:
           GITHUB_TOKEN: ${{ secrets.gh_token }}
-        run: |
-          if [ "${{ inputs.has_goreleaser }}" = "true" ]; then
-            mise run lint-release
-          fi
-          TAG=$(git tag --points-at HEAD | head -1)
-          if [ -z "$TAG" ]; then
-            echo "No tag at HEAD — skipping release"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+        run: mise run lint-release
       - name: Push tag and Release
-        if: steps.validate.outputs.skip != 'true' && !inputs.dry_run
+        if: steps.bump.outputs.tag != '' && !inputs.dry_run
         env:
-          TAG: ${{ steps.validate.outputs.tag }}
+          TAG: ${{ steps.bump.outputs.tag }}
           GITHUB_TOKEN: ${{ secrets.gh_token }}
           TAP_GITHUB_TOKEN: ${{ secrets.tap_github_token }}
           CLOUDSMITH_API_KEY: ${{ secrets.cloudsmith_api_key }}
@@ -124,20 +131,22 @@ jobs:
           git push origin "${TAG}"
           echo "Releasing ${TAG}"
           if [ "${{ inputs.has_goreleaser }}" = "true" ]; then
-            goreleaser release --clean
+            # Left alone, goreleaser may pick another tag of the same commit.
+            GORELEASER_CURRENT_TAG="$TAG" goreleaser release --clean
           else
             cog changelog --at "${TAG}" > /tmp/release-notes.md
             prerelease=()
             case "$TAG" in *-*) prerelease+=(--prerelease) ;; esac
-            gh release create "${TAG}" --notes-file /tmp/release-notes.md "${prerelease[@]}"
+            gh release view "${TAG}" > /dev/null 2>&1 ||
+              gh release create "${TAG}" --notes-file /tmp/release-notes.md "${prerelease[@]}"
           fi
       - name: Attest release artifacts
-        if: steps.validate.outputs.skip != 'true' && !inputs.dry_run && inputs.has_goreleaser == true
+        if: steps.bump.outputs.tag != '' && !inputs.dry_run && inputs.has_goreleaser == true
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: dist/${{ github.event.repository.name }}_${{ steps.validate.outputs.version }}_checksums.txt
+          subject-checksums: dist/${{ github.event.repository.name }}_${{ steps.bump.outputs.version }}_checksums.txt
       - name: Prune old Cloudsmith packages
-        if: steps.validate.outputs.skip != 'true' && !inputs.dry_run && inputs.has_goreleaser == true
+        if: steps.bump.outputs.tag != '' && !inputs.dry_run && inputs.has_goreleaser == true
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.cloudsmith_api_key }}
           KEEP_RELEASES: "2"
@@ -160,10 +169,10 @@ jobs:
               done
           done
       - name: Merge Homebrew tap PR
-        if: steps.validate.outputs.skip != 'true' && !inputs.dry_run && inputs.has_goreleaser == true
+        if: steps.bump.outputs.tag != '' && !inputs.dry_run && inputs.has_goreleaser == true
         env:
           TAP_GITHUB_TOKEN: ${{ secrets.tap_github_token }}
-          TAG: ${{ steps.validate.outputs.tag }}
+          TAG: ${{ steps.bump.outputs.tag }}
         run: |
           if [ -z "${TAP_GITHUB_TOKEN:-}" ]; then
             echo "No tap_github_token secret - this repo doesn't publish to the tap"
