@@ -906,6 +906,13 @@ def test_prune_keeps_two_releases_while_the_newest_still_syncs():
     assert pruned == ["0.4.7-386"]
 
 
+def test_cleanup_runs_last():
+    """A failed prune must not leave Homebrew on the previous version."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
+    names = [step.get("name") for step in workflow["jobs"]["release"]["steps"]]
+    assert names[-1] == "Prune old Cloudsmith packages"
+
+
 def test_template_mise_tasks_are_executable():
     """mise silently ignores non-executable task files ("task not found")."""
     tasks = [p for p in (ROOT / "template" / "mise-tasks").iterdir() if p.is_file()]
