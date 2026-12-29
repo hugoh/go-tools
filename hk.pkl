@@ -30,7 +30,7 @@ local linters: Mapping<String, Step> = (Base.base) {
   }
   ...(Base.python) {
     ["ty"] {
-      check = "uv venv --quiet --clear --python 3.11 .cache/ty-venv && uv pip install --quiet --python .cache/ty-venv -r test/render-check-requirements.txt && uvx --with ty==0.0.57 ty check --python .cache/ty-venv {{files}}"
+      check = "uv venv --quiet --clear --python 3.11 .cache/ty-venv && uv pip install --quiet --python .cache/ty-venv -r test/render-check-requirements.txt && ty check --python .cache/ty-venv {{files}}"
     }
   }
   // Split into its own profile (rather than "ci") so the main CI hk job
