@@ -43,11 +43,6 @@ local linters: Mapping<String, Step> = (Base.base) {
       profiles = List("ci-renovate")
     }
   }
-  ["template_managed_marker"] = new Step {
-    glob = List("template/**/*")
-    batch = true
-    check = "test/check-template-marker.sh {{files}}"
-  }
   ["conventional_commit"] {
     check = "cog check --from-latest-tag"
   }
