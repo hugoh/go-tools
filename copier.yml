@@ -89,18 +89,6 @@ has_gen:
   default: false
   help: Project has a codegen step whose output should be committed (adds gen/gen-check mise tasks)
 
-gen_sources:
-  type: json
-  default: []
-  help: "Source file globs that trigger regeneration: list of strings"
-  when: "[[ has_gen ]]"
-
-gen_outputs:
-  type: json
-  default: []
-  help: "Generated file paths (also used by gen-check to diff): list of strings"
-  when: "[[ has_gen ]]"
-
 gen_cmd:
   type: json
   default: []
@@ -128,12 +116,6 @@ prebuild_cmd:
   type: json
   default: []
   help: "Shell commands to run after those tasks, for anything not worth a task: list of strings"
-  when: "[[ has_prebuild ]]"
-
-prebuild_outputs:
-  type: json
-  default: []
-  help: "Globs of the files they produce; added to the sources of build and test so a change rebuilds: list of strings"
   when: "[[ has_prebuild ]]"
 
 has_pages:

@@ -7,8 +7,6 @@ goreleaser_before_hooks: ["go run ./cmd/genman"]
 nfpm_extra_contents: [{src: "man/*.1", dst: "/usr/share/man/man1"}]
 has_test_int: false
 has_gen: true
-gen_sources: ["INSTALL.md", "README.md.tpl", "cmd/**/*.go"]
-gen_outputs: ["README.md"]
 gen_cmd: ["go generate ./...", "rumdl check --fix README.md"]
 gen_check_cmd: "git diff --exit-code README.md"
 has_pages: true
@@ -21,6 +19,15 @@ golangci_extra_disable:
   - varnamelen
 golangci_test_exclude_linters: [noctx, goconst, gosec]
 golangci_extra_exclusions: []
+golangci_settings: |
+  revive:
+    rules:
+      - name: redefines-builtin-id
+        disabled: true
+      - name: exported
+        disabled: true
+      - name: unused-parameter
+      - name: unused-receiver
 coverage_total: 90
 testcoverage_overrides: [{path: "backends/", threshold: 100}]
 testcoverage_excludes:

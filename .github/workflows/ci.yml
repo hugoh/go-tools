@@ -55,12 +55,12 @@ jobs:
               - 'test/render-check-requirements.txt'
               - 'mise-tasks/render-check'
               - 'copier.yml'
+              - 'presets/**'
             renovate:
               - '.github/workflows/**'
               - '.renovaterc.json'
               - 'go-renovaterc.json'
               - 'presets/**'
-              - 'template/.renovaterc.json.jinja'
       # mise.toml pins the copier/renovate CLI *tool* versions this repo itself
       # runs with — separate from the paths above, which only cover
       # copier/renovate *config* files. A Renovate-driven bump of either tool's

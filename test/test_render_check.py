@@ -1,8 +1,6 @@
 """Render the Copier template against fixtures and validate the output.
 
-Invoked via `mise run render-check` (a thin shim delegating to
-`uv run --with pytest --with pytest-xdist pytest -n auto`), and as part of
-hk's `render-check` step and CI's `hk` job.
+Invoked via `mise run render-check`, also by CI's `render-check` job.
 """
 
 import fcntl
@@ -52,6 +50,12 @@ def file_lock(path):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def shared_dir(tmp_path_factory):
+    """A directory shared by this run's workers, but never by another run."""
+    base = tmp_path_factory.getbasetemp()
+    return base.parent if "PYTEST_XDIST_WORKER" in os.environ else base
+
+
 def run(cmd, cwd=None, env=None):
     proc = subprocess.run(
         cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False
@@ -59,41 +63,56 @@ def run(cmd, cwd=None, env=None):
     return proc.returncode == 0, proc.stdout + proc.stderr
 
 
-@pytest.mark.parametrize("label,data_file", CASES, ids=[c[0] for c in CASES])
-def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
-    # Calling copier's own Python API in-process instead of shelling out to
-    # the `copier` CLI avoids paying a fresh Python-interpreter startup cost
-    # per case (6x here, more with more fixtures).
+def report(failures):
+    if failures:
+        pytest.fail("\n\n".join(failures), pytrace=False)
+
+
+@pytest.fixture(params=CASES, ids=[c[0] for c in CASES])
+def rendered(request, tmp_path, tmp_path_factory):
+    """(label, answers, project): the template rendered once per case and run.
+
+    Tests must not write to `project`: other tests and workers share it.
+    """
+    label, data_file = request.param
     answers = yaml.safe_load(data_file.read_text()) if data_file is not None else {}
-    try:
-        copier.run_copy(
-            str(ROOT),
-            str(tmp_path),
-            data={**answers, "project_name": label},
-            vcs_ref="HEAD",
-            defaults=True,
-            unsafe=True,
-            quiet=True,
-        )
-    except Exception as e:  # noqa: BLE001 - report any render failure as a test failure
-        pytest.fail(f"copier render failed:\n{e}", pytrace=False)
+    project = shared_dir(tmp_path_factory) / f"rendered-{label}"
+    with file_lock(project.with_suffix(".lock")):
+        if not project.exists():
+            fresh = tmp_path / "rendered"
+            copier.run_copy(
+                str(ROOT),
+                str(fresh),
+                data={**answers, "project_name": label},
+                vcs_ref="HEAD",
+                defaults=True,
+                unsafe=True,
+                quiet=True,
+            )
+            fresh.rename(project)
+    return label, answers, project
 
+
+def test_dev_task(rendered):
+    _, answers, project = rendered
     failures = []
-
     expect_dev = answers.get("has_executable", True)
-    dev_exists = (tmp_path / "mise-tasks" / "dev").exists()
+    dev_exists = (project / "mise-tasks" / "dev").exists()
     if dev_exists != expect_dev:
         failures.append(
             f"mise-tasks/dev existence ({dev_exists}) doesn't match "
             f"has_executable ({expect_dev})",
         )
+    report(failures)
 
+
+def test_prebuild_tasks(rendered):
+    _, answers, project = rendered
+    failures = []
     # has_prebuild adds a `prebuild` task and makes every task that compiles Go
     # depend on it, so what a repo embeds but does not commit exists first.
-    # Their `sources` must also list the outputs: mise skips a task whose
-    # sources are unchanged, which would reuse a binary built from stale files.
     expect_prebuild = answers.get("has_prebuild", False)
-    prebuild_task = tmp_path / "mise-tasks" / "prebuild"
+    prebuild_task = project / "mise-tasks" / "prebuild"
     if prebuild_task.exists() != expect_prebuild:
         failures.append(
             f"mise-tasks/prebuild existence ({prebuild_task.exists()}) doesn't "
@@ -131,7 +150,7 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         "fuzz",
         "test-int",
     ):
-        task = tmp_path / "mise-tasks" / name
+        task = project / "mise-tasks" / name
         if not task.exists():
             continue
         directives = {
@@ -145,25 +164,41 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f"mise-tasks/{name} depends on prebuild ({'prebuild' in depends}), "
                 f"expected {expect_prebuild}"
             )
-        if expect_prebuild and name in ("build", "test"):
-            sources = json.loads(directives.get("#MISE sources", "[]"))
-            for output in answers.get("prebuild_outputs", []):
-                if output not in sources:
-                    failures.append(
-                        f"mise-tasks/{name} sources lack prebuild output {output!r}"
-                    )
+    report(failures)
 
+
+def test_golangci_settings(rendered):
+    _, answers, project = rendered
+    failures = []
+    golangci = yaml.safe_load((project / ".golangci.yml").read_text())
+    expect_settings = yaml.safe_load(answers.get("golangci_settings", ""))
+    if golangci["linters"].get("settings") != expect_settings:
+        failures.append(
+            f".golangci.yml linter settings are {golangci['linters'].get('settings')}, "
+            f"expected {expect_settings}"
+        )
+    report(failures)
+
+
+def test_mise_toml_is_valid(rendered):
+    _, _, project = rendered
+    failures = []
     try:
-        tomllib.loads((tmp_path / "mise.toml").read_text())
+        tomllib.loads((project / "mise.toml").read_text())
     except tomllib.TOMLDecodeError as e:
         failures.append(f"generated mise.toml is not valid TOML:\n{e}")
+    report(failures)
 
+
+def test_workflow_pins(rendered):
+    _, _, project = rendered
+    failures = []
+    ci_yml = (project / ".github" / "workflows" / "ci.yml").read_text()
     # Every go-tools reusable-workflow `uses:` must be a commit-hash pin
     # followed by a `# <version>` comment. Renovate's github-actions manager
     # is disabled for hugoh/go-tools in consumer repos, so this comment is
     # only ever refreshed by `copier update` regenerating the file — it must
     # come from the template, not be hand-added downstream.
-    ci_yml = (tmp_path / ".github" / "workflows" / "ci.yml").read_text()
     for line in ci_yml.splitlines():
         stripped = line.strip()
         if stripped.startswith("uses: hugoh/go-tools/") and not re.search(
@@ -180,13 +215,18 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
             r"@[0-9a-f]{40} # v\S+$", line
         ):
             failures.append(f"gh-workflows pin lacks a hash or version:\n{line}")
+    report(failures)
 
+
+def test_required_check_names(rendered):
+    _, _, project = rendered
+    failures = []
     # A required check is named `<caller job> / <callee job>`; one more
     # `uses:` hop adds a segment and renames the check, which silently
     # blocks every consumer PR whose branch protection requires the old name.
     # So a go-tools workflow a consumer calls must hold real jobs, not
     # forward to yet another reusable workflow.
-    for workflow in sorted((tmp_path / ".github" / "workflows").glob("*.yml")):
+    for workflow in sorted((project / ".github" / "workflows").glob("*.yml")):
         for job_id, job in yaml.safe_load(workflow.read_text()).get("jobs", {}).items():
             match = re.match(
                 r"hugoh/go-tools/\.github/workflows/([^@]+)@", job.get("uses", "")
@@ -203,16 +243,27 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                     f"{nested} call other reusable workflows: the required check "
                     f"name would gain a segment"
                 )
+    report(failures)
 
+
+def test_repo_checks_are_rendered(rendered):
+    _, _, project = rendered
+    failures = []
     # The Conventional-Commit PR-title check is unconditional: every repo
     # from this template cuts a GitHub release from its commit history (cog
     # bump, with or without goreleaser), so every one needs the gate.
-    if not (tmp_path / ".github" / "workflows" / "semantic-pr.yml").is_file():
+    if not (project / ".github" / "workflows" / "semantic-pr.yml").is_file():
         failures.append(".github/workflows/semantic-pr.yml was not rendered")
 
-    if "profile: default" not in (tmp_path / ".github" / "arbitre.yaml").read_text():
+    if "profile: default" not in (project / ".github" / "arbitre.yaml").read_text():
         failures.append(".github/arbitre.yaml does not set profile: default")
+    report(failures)
 
+
+def test_release_job(rendered):
+    _, answers, project = rendered
+    failures = []
+    ci_yml = (project / ".github" / "workflows" / "ci.yml").read_text()
     # Every project - library or binary - gets an automatic semver tag and
     # GitHub release from its conventional-commit history. Only binary
     # projects (has_goreleaser: true) additionally build/publish artifacts.
@@ -231,6 +282,14 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 f"release job's has_goreleaser input is {got_has_goreleaser!r}, "
                 f"expected {expect_goreleaser!r}"
             )
+    report(failures)
+
+
+def test_ci_gate(rendered):
+    _, answers, project = rendered
+    failures = []
+    ci_yml = (project / ".github" / "workflows" / "ci.yml").read_text()
+    ci_jobs = yaml.safe_load(ci_yml)["jobs"]
 
     # `ci-gate` is the one required check: it aggregates every job that must
     # pass, and everything that publishes waits on it alone, so a new CI job is
@@ -300,17 +359,16 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                 failures.append(
                     f"{name} needs {needs_of(ci_jobs[name])}, expected ['ci-gate']"
                 )
+    report(failures)
 
-    goreleaser_yml_exists = (tmp_path / ".goreleaser.yml").exists()
-    if goreleaser_yml_exists != expect_goreleaser:
-        failures.append(
-            f".goreleaser.yml existence ({goreleaser_yml_exists}) doesn't match "
-            f"has_goreleaser ({expect_goreleaser})",
-        )
 
+def test_renovate_preset(rendered):
+    _, answers, project = rendered
+    failures = []
+    expect_goreleaser = answers.get("has_goreleaser", False)
     # The Renovate preset must follow has_goreleaser (binary repos tag Go
     # bumps `fix`, libraries stay `chore`) and must name a preset that exists.
-    renovaterc = (tmp_path / ".renovaterc.json").read_text()
+    renovaterc = (project / ".renovaterc.json").read_text()
     renovaterc = re.sub(r"^\s*//.*$", "", renovaterc, flags=re.MULTILINE)
     expect_preset = "binary" if expect_goreleaser else "library"
     preset_ref = f"github>hugoh/go-tools//presets/{expect_preset}"
@@ -318,12 +376,27 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         failures.append(f".renovaterc.json doesn't extend {preset_ref}")
     if not (ROOT / "presets" / f"{expect_preset}.json").is_file():
         failures.append(f"presets/{expect_preset}.json does not exist")
+    report(failures)
+
+
+def test_goreleaser_config(rendered):
+    _, answers, project = rendered
+    failures = []
+    ci_yml = (project / ".github" / "workflows" / "ci.yml").read_text()
+    ci_jobs = yaml.safe_load(ci_yml)["jobs"]
+    expect_goreleaser = answers.get("has_goreleaser", False)
+    goreleaser_yml_exists = (project / ".goreleaser.yml").exists()
+    if goreleaser_yml_exists != expect_goreleaser:
+        failures.append(
+            f".goreleaser.yml existence ({goreleaser_yml_exists}) doesn't match "
+            f"has_goreleaser ({expect_goreleaser})",
+        )
 
     # package_format: binary is for gh extensions, which publish raw
     # per-platform binaries instead of deb/rpm packages - regression-tests
     # that the two block types never both appear (or both go missing).
     if goreleaser_yml_exists:
-        goreleaser_yml = yaml.safe_load((tmp_path / ".goreleaser.yml").read_text())
+        goreleaser_yml = yaml.safe_load((project / ".goreleaser.yml").read_text())
         expect_binary = answers.get("package_format", "nfpm") == "binary"
         has_archives = goreleaser_yml.get("archives") is not None
         has_nfpms = goreleaser_yml.get("nfpms") is not None
@@ -359,6 +432,10 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
                         f"no cloudsmith publisher pushes .{fmt} to {repo} with -W "
                         "(waiting for sync can outlast the release job timeout)"
                     )
+            if not all("--republish" in p["cmd"] for p in goreleaser_yml["publishers"]):
+                failures.append("a release re-run must be able to push packages again")
+        if not goreleaser_yml["release"].get("replace_existing_artifacts"):
+            failures.append("a release re-run must be able to replace its artifacts")
         release_yml = (ROOT / ".github/workflows/go-release.yml").read_text()
         lookups = re.findall(r"^ *(repos=\$\(.*\))$", release_yml, re.MULTILINE)
         if len(lookups) != 2:
@@ -368,7 +445,7 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
             found = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", f'{lookup}\necho "$repos"'],
                 check=False,
-                cwd=tmp_path,
+                cwd=project,
                 capture_output=True,
                 text=True,
             )
@@ -381,7 +458,21 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         if expect_apt and "cloudsmith_api_key" not in release_secrets:
             failures.append("release job does not pass cloudsmith_api_key")
 
-    install_md = tmp_path / "INSTALL.md"
+    if goreleaser_yml_exists:
+        for archive in goreleaser_yml.get("archives") or []:
+            if "format" in archive:
+                failures.append(
+                    ".goreleaser.yml archives use deprecated 'format'; use 'formats'"
+                )
+    report(failures)
+
+
+def test_install_md(rendered):
+    _, answers, project = rendered
+    failures = []
+    goreleaser_yml_exists = (project / ".goreleaser.yml").exists()
+    expect_apt = answers.get("package_format", "nfpm") == "nfpm"
+    install_md = project / "INSTALL.md"
     if install_md.exists() != goreleaser_yml_exists:
         failures.append("INSTALL.md must exist exactly when has_goreleaser is set")
     if install_md.exists():
@@ -396,38 +487,48 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         ]:
             if (needle in text) != expected:
                 failures.append(f"INSTALL.md {needle!r} presence should be {expected}")
+    report(failures)
 
-    if goreleaser_yml_exists:
-        for archive in goreleaser_yml.get("archives") or []:
-            if "format" in archive:
-                failures.append(
-                    ".goreleaser.yml archives use deprecated 'format'; use 'formats'"
-                )
 
+def test_hk_pins_match(rendered):
+    _, _, project = rendered
+    failures = []
     # hk itself only rejects an hk older than hk-config needs, so a mise.toml
     # pin that has drifted ahead of hk.pkl's would otherwise render cleanly.
-    mise_hk = tomllib.loads((tmp_path / "mise.toml").read_text())["tools"]["hk"]
+    mise_hk = tomllib.loads((project / "mise.toml").read_text())["tools"]["hk"]
     pkl_hk = set(
         re.findall(
             r"jdx/hk/releases/download/v[^/]+/hk@([^#]+)#",
-            (tmp_path / "hk.pkl").read_text(),
+            (project / "hk.pkl").read_text(),
         )
     )
     if pkl_hk != {mise_hk}:
         failures.append(f"hk.pkl pins hk {sorted(pkl_hk)}, mise.toml pins {mise_hk}")
+    report(failures)
 
+
+def test_managed_marker(rendered):
+    _, _, project = rendered
+    failures = []
     marker = "managed by hugoh/go-tools via copier"
-    for path in sorted(tmp_path.rglob("*")):
+    for path in sorted(project.rglob("*")):
         if not path.is_file() or ".git" in path.parts:
             continue
         if path.name == ".copier-answers.yml":
             continue
         if marker not in path.read_text():
             failures.append(
-                f'{path.relative_to(tmp_path)} is missing the "{marker}" marker'
+                f'{path.relative_to(project)} is missing the "{marker}" marker'
             )
+    report(failures)
 
-    cache_dir = tmp_path_factory.getbasetemp().parent
+
+def test_tools(rendered, tmp_path, tmp_path_factory):
+    label, _, shared_project = rendered
+    project = tmp_path / "project"
+    shutil.copytree(shared_project, project)
+    failures = []
+    cache_dir = shared_dir(tmp_path_factory)
     hk_lock_path = cache_dir / "hk-validate.lock"
 
     def cached_check(check_name, inputs, fn):
@@ -444,7 +545,7 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         """
         hasher = hashlib.sha256()
         for p in sorted(Path(p) for p in inputs):
-            hasher.update(str(p.relative_to(tmp_path)).encode())
+            hasher.update(str(p.relative_to(project)).encode())
             hasher.update(p.read_bytes())
         key = f"{check_name}-{hasher.hexdigest()[:16]}"
         result_path = cache_dir / f"{key}.json"
@@ -457,8 +558,8 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
             result_path.write_text(json.dumps({"ok": ok, "log": log}))
             return ok, log
 
-    mise_tasks_files = glob.glob(str(tmp_path / "mise-tasks" / "*"))
-    workflow_files = glob.glob(str(tmp_path / ".github" / "workflows" / "*.yml"))
+    mise_tasks_files = glob.glob(str(project / "mise-tasks" / "*"))
+    workflow_files = glob.glob(str(project / ".github" / "workflows" / "*.yml"))
 
     def hk_validate():
         def run_locked():
@@ -472,29 +573,29 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
             with file_lock(hk_lock_path):
                 # The rendered project's hk, not this repo's: they differ
                 # while only one of the two pins has been bumped.
-                hk_pin = tomllib.loads((tmp_path / "mise.toml").read_text())["tools"][
+                hk_pin = tomllib.loads((project / "mise.toml").read_text())["tools"][
                     "hk"
                 ]
                 return run(
                     ["mise", "exec", f"hk@{hk_pin}", "--", "hk", "validate"],
-                    cwd=tmp_path,
+                    cwd=project,
                     env={
                         **os.environ,
-                        "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
+                        "MISE_TRUSTED_CONFIG_PATHS": str(project),
                         "MISE_EXEC_AUTO_INSTALL": "false",
                     },
                 )
 
-        return cached_check("hk-validate", [tmp_path / "hk.pkl"], run_locked)
+        return cached_check("hk-validate", [project / "hk.pkl"], run_locked)
 
     def mise_install():
         def do_install():
             return run(
                 ["mise", "install"],
-                cwd=tmp_path,
+                cwd=project,
                 env={
                     **os.environ,
-                    "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
+                    "MISE_TRUSTED_CONFIG_PATHS": str(project),
                     "MISE_YES": "1",
                     # Fresh CI runners (no user mise config) default the npm
                     # backend to aube, which enforces stricter checks than
@@ -515,8 +616,8 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         return cached_check(
             "mise-install",
             [
-                tmp_path / "mise.toml",
-                tmp_path / ".config" / "mise" / "conf.d" / "go.toml",
+                project / "mise.toml",
+                project / ".config" / "mise" / "conf.d" / "go.toml",
             ],
             do_install,
         )
@@ -539,11 +640,11 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         ),
         "rumdl check": lambda: run(
             ["rumdl", "check", "--no-cache", "--exclude", "README.md", "."],
-            cwd=tmp_path,
+            cwd=project,
         ),
         "tombi format check": lambda: run(
             ["tombi", "format", "--check", "."],
-            cwd=tmp_path,
+            cwd=project,
         ),
         # ryl is deliberately not checked here: it requires a rules config
         # (.yamllint/ryl.toml) to do anything, and that file is
@@ -551,28 +652,28 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
         # template's own output.
         "biome check": lambda: run(
             ["biome", "check", "--no-errors-on-unmatched", "."],
-            cwd=tmp_path,
+            cwd=project,
         ),
         "golangci-lint config check": lambda: cached_check(
             "golangci-lint-config",
-            [tmp_path / ".golangci.yml"],
+            [project / ".golangci.yml"],
             lambda: run(
-                ["golangci-lint", "linters", "-c", ".golangci.yml"], cwd=tmp_path
+                ["golangci-lint", "linters", "-c", ".golangci.yml"], cwd=project
             ),
         ),
         "mise install": mise_install,
         "hk validate": hk_validate,
     }
 
-    if (tmp_path / ".goreleaser.yml").exists():
-        run(["git", "init", "-q"], cwd=tmp_path)
+    if (project / ".goreleaser.yml").exists():
+        run(["git", "init", "-q"], cwd=project)
         run(
             ["git", "remote", "add", "origin", f"https://github.com/hugoh/{label}.git"],
-            cwd=tmp_path,
+            cwd=project,
         )
         checks["goreleaser check"] = lambda: run(
             ["mise-tasks/lint-release"],
-            cwd=tmp_path,
+            cwd=project,
             env={**os.environ, "TAP_GITHUB_TOKEN": "x", "CLOUDSMITH_API_KEY": "x"},
         )
 
@@ -593,9 +694,7 @@ def test_render_and_validate(label, data_file, tmp_path, tmp_path_factory):
     for name, (ok, log) in results.items():
         if not ok:
             failures.append(f"{name} failed:\n{log}")
-
-    if failures:
-        pytest.fail("\n\n".join(failures), pytrace=False)
+    report(failures)
 
 
 def test_mise_toml_jinja_is_raw_toml():
@@ -787,15 +886,93 @@ def test_goreleaser_publishes_packages(tag, published, tmp_path, monkeypatch):
     assert sorted(push.split()[1] for push in pushes) == published, output
 
 
-def test_prune_keeps_two_releases_while_the_newest_still_syncs():
-    """Cloudsmith only settles an rpm's version once it has processed the file."""
+def release_step(name):
     workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
     [step] = [
         step
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
-        if step.get("name") == "Prune old Cloudsmith packages"
+        if step.get("name") == name
     ]
+    return step
+
+
+@pytest.mark.parametrize(
+    "tags,inputs,attempt,released",
+    [
+        pytest.param([], {}, 1, "v0.1.1", id="auto"),
+        pytest.param(["v0.1.1"], {}, 1, "", id="auto-already-released"),
+        pytest.param(["v0.1.1"], {}, 2, "v0.1.1", id="auto-rerun"),
+        pytest.param(["v0.2.0-rc.1"], {}, 1, "v0.2.0", id="auto-after-rc"),
+        pytest.param(
+            ["v0.1.1"], {"BUMP_TYPE": "major"}, 1, "v1.0.0", id="forced-on-released"
+        ),
+        pytest.param(
+            ["v1.0.0"], {"BUMP_TYPE": "major"}, 2, None, id="forced-rerun-refused"
+        ),
+        pytest.param(
+            ["v1.0.0-rc.1"],
+            {"RELEASE_VERSION": "1.0.0-rc.2"},
+            1,
+            "v1.0.0-rc.2",
+            id="second-rc",
+        ),
+        pytest.param(
+            ["v1.0.0-rc.1", "v1.0.0-rc.2"],
+            {"RELEASE_VERSION": "1.0.0"},
+            1,
+            "v1.0.0",
+            id="final-after-rc",
+        ),
+        pytest.param(
+            ["v1.0.0"], {"RELEASE_VERSION": "1.0.0"}, 2, "v1.0.0", id="version-rerun"
+        ),
+    ],
+)
+@pytest.mark.usefixtures("hermetic_git")
+def test_release_tag(tags, inputs, attempt, released, tmp_path):
+    """The job must release one tag, even with several on the same commit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    shutil.copy(ROOT / "template" / "cog.toml", repo / "cog.toml")
+    git(repo, "init", "-q")
+    commit_all(repo, "feat: a")
+    git(repo, "tag", "v0.1.0")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "fix: b")
+    for tag in tags:
+        git(repo, "tag", tag)
+
+    output = tmp_path / "output"
+    output.touch()
+    ok, log = run(
+        ["bash", "-e", "-c", release_step("Semver release")["run"]],
+        cwd=repo,
+        env={
+            **os.environ,
+            "BUMP_TYPE": "auto",
+            "RELEASE_VERSION": "",
+            "GITHUB_RUN_ATTEMPT": str(attempt),
+            "GITHUB_OUTPUT": str(output),
+            **inputs,
+        },
+    )
+    assert ok == (released is not None), log
+    if released is not None:
+        outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert outputs.get("tag") == released, log
+
+
+def test_goreleaser_releases_the_pushed_tag():
+    """Left alone, goreleaser prefers v1.0.0-rc.1 over v1.0.0 on one commit."""
+    assert (
+        'GORELEASER_CURRENT_TAG="$TAG" goreleaser release'
+        in release_step("Push tag and Release")["run"]
+    )
+
+
+def test_prune_keeps_two_releases_while_the_newest_still_syncs():
+    """Cloudsmith only settles an rpm's version once it has processed the file."""
+    step = release_step("Prune old Cloudsmith packages")
     [program] = re.findall(r"--argjson keep \S+ '(.*?)'", step["run"], re.DOTALL)
     packages = [
         {
@@ -822,6 +999,83 @@ def test_prune_keeps_two_releases_while_the_newest_still_syncs():
         check=True,
     ).stdout.split()
     assert pruned == ["0.4.7-386"]
+
+
+def test_cleanup_runs_last():
+    """A failed prune must not leave Homebrew on the previous version."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/go-release.yml").read_text())
+    names = [step.get("name") for step in workflow["jobs"]["release"]["steps"]]
+    assert names[-1] == "Prune old Cloudsmith packages"
+
+
+def test_tasks_always_run():
+    """mise skips a task whose `sources` are unchanged, and those lists miss
+    inputs (testdata, lint config) and removed outputs (cover.out, dist/)."""
+    names = {
+        "build",
+        "fuzz",
+        "gen",
+        "lint-deadcode",
+        "lint-go",
+        "lint-mod",
+        "test",
+        "test-int",
+    }
+    seen = set()
+    for task in (ROOT / "template" / "mise-tasks").iterdir():
+        name = re.sub(r"\[%.*?%\]|\.jinja$", "", task.name)
+        if name in names:
+            seen.add(name)
+            assert "#MISE sources=" not in task.read_text(), name
+    assert seen == names
+
+
+@pytest.mark.usefixtures("hermetic_git")
+def test_changelog_groups(tmp_path):
+    source = (
+        ROOT / "template" / "[% if has_goreleaser %].goreleaser.yml[% endif %].jinja"
+    )
+    changelog = source.read_text().split("[%- raw %]")[1].split("[%- endraw %]")[0]
+    config = yaml.safe_load(changelog)
+    config.update(version=2, release={"disable": True})
+    config["builds"] = [{"goos": ["linux"], "goarch": ["amd64"]}]
+    (tmp_path / ".goreleaser.yml").write_text(yaml.safe_dump(config))
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.21\n")
+    (tmp_path / "main.go").write_text("package main\n\nfunc main() {}\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "remote", "add", "origin", "https://github.com/hugoh/demo.git")
+    commit_all(tmp_path, "feat: start")
+    git(tmp_path, "tag", "v0.1.0")
+    expected = {
+        "feat(my-scope)!: a": "⚠️ Breaking Changes",
+        "feat(my-scope): b": "Features",
+        "fix(cli-x): c": "Bug Fixes",
+        "docs(read-me): d": "Documentation",
+        "fix(deps): e": "Dependency Updates",
+        "refactor: f": "Others",
+    }
+    for message in expected:
+        git(tmp_path, "commit", "-q", "--allow-empty", "-m", message)
+    git(tmp_path, "tag", "v0.2.0")
+
+    ok, log = run(["goreleaser", "release", "--clean", "--skip=publish"], cwd=tmp_path)
+    assert ok, log
+    grouped, heading = {}, None
+    for line in (tmp_path / "dist" / "CHANGELOG.md").read_text().splitlines():
+        if line.startswith("### "):
+            heading = line.removeprefix("### ")
+        elif line.startswith("* "):
+            grouped[line.split(" ", 2)[2]] = heading
+    assert grouped == expected
+
+
+def test_shared_dir_is_per_run(tmp_path_factory, monkeypatch):
+    """Else a `mise install` failure is cached for every later `-n 0` run."""
+    base = tmp_path_factory.getbasetemp()
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert shared_dir(tmp_path_factory) == base.parent
+    monkeypatch.delenv("PYTEST_XDIST_WORKER")
+    assert shared_dir(tmp_path_factory) == base
 
 
 def test_template_mise_tasks_are_executable():
