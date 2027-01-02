@@ -33,8 +33,8 @@ jobs:
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
     steps:
-      - uses: hugoh/gh-workflows/setup@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
-      - uses: hugoh/gh-workflows/mise-latest-versions@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+      - uses: hugoh/gh-workflows/setup@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
+      - uses: hugoh/gh-workflows/mise-latest-versions@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
         id: pick
         with:
           tool: ${{ inputs.tool }}
@@ -52,7 +52,7 @@ jobs:
       matrix:
         version: ${{ fromJSON(needs.versions.outputs.matrix) }}
     steps:
-      - uses: hugoh/gh-workflows/setup@c5403d877306a7a5900786c61f2a9be50347ab08 # v1.58.2
+      - uses: hugoh/gh-workflows/setup@604384c62d85740168d7f96628d99eb33357367f # v1.58.3
       # No MISE_ENV=ci: a repo's mise.ci.toml pins the tool (e.g. jj) too, and
       # an env-specific config outranks the `mise use` below — which would
       # silently defeat the matrix.
